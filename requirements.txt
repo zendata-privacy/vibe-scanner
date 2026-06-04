@@ -4,6 +4,8 @@ python-dotenv
 selenium
 gliner
 
-# Optional — enables AWS SSM Parameter Store as a secret backend.
-# Activate by setting SSM_PREFIX in the environment.
-# boto3
+# Enables AWS SSM Parameter Store as a secret backend (SSM_PREFIX is set in
+# the ECS task def, so SERPER_API_KEY is resolved from SSM at scan time).
+# Without boto3 installed, get_secret() swallows the ImportError and reports
+# "SERPER_API_KEY is missing" even though the parameter exists.
+boto3

@@ -29,6 +29,10 @@ const ALLOWED_ORIGINS  = process.env.ALLOWED_ORIGINS
 const openai = (USE_AI && OPENAI_API_KEY) ? new OpenAI({ apiKey: OPENAI_API_KEY }) : null;
 
 const app = express();
+// Behind the ALB every request carries X-Forwarded-For. Trust the single
+// proxy hop so express-rate-limit can key on the real client IP instead of
+// throwing ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
+app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json());
 app.use(cors({ origin: ALLOWED_ORIGINS }));
@@ -124,8 +128,12 @@ app.get("/api/vibe-scan", (req, res) => {
     }
   });
 
+  let lastStderr = "";
   child.stderr.on("data", chunk => {
-    console.warn("[vibe-scan stderr]", chunk.toString().slice(0, 500));
+    const text = chunk.toString();
+    console.warn("[vibe-scan stderr]", text.slice(0, 500));
+    // Keep a rolling tail so a crash can report its actual cause to the UI.
+    lastStderr = (lastStderr + text).slice(-1000);
   });
 
   child.on("error", err => {
@@ -135,7 +143,16 @@ app.get("/api/vibe-scan", (req, res) => {
   });
 
   child.on("close", code => {
-    if (code !== 0) console.warn(`[vibe-scan] child exited with code ${code}`);
+    if (code !== 0) {
+      console.warn(`[vibe-scan] child exited with code ${code}`);
+      // Surface the real failure instead of letting the client see only a
+      // silently-closed stream ("connection to scanner was lost").
+      const detail = lastStderr.trim().split("\n").pop() || "";
+      res.write(`data: ${JSON.stringify({
+        type: "error",
+        message: `Scanner exited with code ${code}${detail ? ` — ${detail.slice(0, 300)}` : ""}.`,
+      })}\n\n`);
+    }
     closeStream();
   });
 
