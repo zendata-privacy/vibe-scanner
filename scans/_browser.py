@@ -1,16 +1,3 @@
-"""Headless Chromium helper for VibeScan.
-
-Vibe-coded apps deployed on Lovable, Vercel, Replit, and Base44 are almost
-always client-rendered SPAs. A plain `requests.get` sees the empty HTML shell
-(`<div id="root"></div>`), with no content, no attribution, no data class
-keywords. This helper renders such pages in a real browser so the downstream
-probe checks can see the same DOM a human would.
-
-Uses the project-local Chromium installed under bin/chrome by
-install-browser.sh; no new dependencies beyond the selenium package already
-in requirements.txt.
-"""
-
 import logging
 import os
 from contextlib import contextmanager

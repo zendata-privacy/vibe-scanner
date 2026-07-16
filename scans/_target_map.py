@@ -1,21 +1,3 @@
-"""Pre-discovery target mapping for VibeScan.
-
-The vibe scanner's hit rate depends on the strength of identity tokens fed
-into the Serper dork generator. URL-derived identity (`fortra.com` →
-`{company_name: "Fortra", domain_root: "fortra"}`) misses apps named after
-products rather than the parent organization. Fortra's vibe-coded internal
-tool for "Tripwire" wouldn't surface for `site:vercel.app "fortra"`.
-
-This module BFS-crawls 1–2 levels of the target site (title, meta, headings,
-body text), then asks GLiNER to label organization/product/brand entities.
-The returned token list is fed into `discover()` as additional dork seeds.
-
-Gracefully degrades to an empty list when:
-  - GLiNER isn't installed (identity-only dorks still run)
-  - The target blocks the crawler / returns no text
-  - The crawl exceeds its time budget
-"""
-
 import logging
 import re
 import time

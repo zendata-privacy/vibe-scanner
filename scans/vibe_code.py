@@ -1,19 +1,3 @@
-"""
-VibeScan integration — discovers and assesses vibe-coded shadow apps
-deployed on Lovable, Replit, Base44, Netlify, and Vercel.
-
-Implements the v2.0 tech spec (see vibe-code-scanner/vibescan_v2_tech_spec.md):
-  §2  Discovery via Serper.dev dork queries (Google index, no GCP setup)
-  §3  HTTP HEAD/GET probing for auth status, login forms, hardcoded creds
-  §3.2 step 4  Supabase RLS bypass check (CVE-2025-48757) — SELECT-only
-  §4  Regex-based data classification (GLiNER swap deferred to v2)
-  §5.1  Severity scoring
-
-Credentials are loaded via utils.secrets.get_secret, which checks env vars
-first then falls back to AWS SSM Parameter Store under SSM_PREFIX. The
-only secret needed is SERPER_API_KEY.
-"""
-
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed

@@ -1,12 +1,3 @@
-"""Lazy GLiNER inference helper for VibeScan classifier + attribution.
-
-Implements the labels and data-class mapping from vibescan_v2_tech_spec.md §4.
-The model is loaded once on first call and cached process-wide. If the
-`gliner` package is missing, the model fails to load, or inference errors
-out, every helper returns None — callers must treat None as
-"GLiNER unavailable" and fall back to regex.
-"""
-
 import logging
 import os
 import re

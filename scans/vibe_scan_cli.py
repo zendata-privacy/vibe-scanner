@@ -1,18 +1,3 @@
-"""
-CLI wrapper for the /vibe-scan.html dashboard's SSE endpoint.
-
-Streams JSON-line events on stdout so the Node parent can forward them as
-Server-Sent Events to the browser. Each line is a complete JSON object:
-
-  {"type": "phase", "label": "...", "detail": "..."}      progress in terminal
-  {"type": "app",   "app":   {...}}                       per-app probe result
-  {"type": "result","result":{summary, apps, identity}}   final payload
-  {"type": "error", "message": "..."}                     fatal error
-
-Usage:
-  python -m scans.vibe_scan_cli --domain example.com [--name "Example Co"]
-"""
-
 import argparse
 import json
 import sys
