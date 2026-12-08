@@ -20,16 +20,28 @@ const { spawn } = require("child_process");
 const PORT             = parseInt(process.env.PORT || "8080", 10);
 const ALLOWED_ORIGINS  = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(",").map(s => s.trim())
-  : true; // same-origin only when unset
+  : false; // no cross-origin requests unless ALLOWED_ORIGINS is set
 
 // A bare hostname: labels of letters, digits and hyphens, an alphabetic TLD.
 const DOMAIN_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+const DASHBOARD_PASSWORD = process.env.DASHBOARD_PASSWORD;
 
 const app = express();
 // Behind the ALB every request carries X-Forwarded-For. Trust the single
 // proxy hop so express-rate-limit can key on the real client IP instead of
 // throwing ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
 app.set("trust proxy", 1);
+// Optional HTTP basic auth for the whole dashboard (set DASHBOARD_PASSWORD).
+if (DASHBOARD_PASSWORD) {
+  const basicAuth = require("express-basic-auth");
+  app.use(basicAuth({
+    users: { admin: DASHBOARD_PASSWORD },
+    challenge: true,
+    realm: "VibeScan Dashboard",
+  }));
+}
+
 // Code review P2-47: CSP on. All script is served from this origin
 // (public/vibe-scan.js, public/vendor/jspdf.umd.min.js); nothing inline.
 app.use(helmet({
