@@ -8,6 +8,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from scans import _gliner
+from utils.net_guard import BlockedURL, safe_request
 
 
 logger = logging.getLogger(__name__)
@@ -62,8 +63,8 @@ def _same_host(url: str, host: str) -> bool:
 
 def _fetch(url: str) -> str | None:
     try:
-        r = requests.get(url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT})
-    except requests.RequestException:
+        r = safe_request("GET", url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT})
+    except (requests.RequestException, BlockedURL):
         return None
     if r.status_code != 200:
         return None
@@ -120,8 +121,9 @@ def crawl_target(seed_url: str, host: str) -> str:
     text. Hard-capped by TIME_BUDGET_S so we never block a scan for long."""
     if not host:
         return ""
-    seed = seed_url if seed_url.startswith("http") else f"https://{seed_url}"
-    seed_clean = seed.rstrip("/")
+    # Only the cleaned host from the CLI (utils.net_guard.clean_domain), never
+    # the raw form input: no scheme, port, path or credentials from the user.
+    seed_clean = f"https://{host}"
     seen = {seed_clean}
     queue = deque([(seed_clean, 0)])
     texts: list[str] = []

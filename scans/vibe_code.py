@@ -5,6 +5,8 @@ from urllib.parse import urlparse
 
 import requests
 
+from utils.net_guard import BlockedURL, check_url, safe_request
+
 from scans import _browser, _gliner
 from utils.secrets import get_secret
 
@@ -294,7 +296,8 @@ def _check_supabase_rls(supabase_url: str, anon_key: str) -> bool:
     """
     for table in SUPABASE_TABLE_GUESSES:
         try:
-            r = requests.get(
+            r = safe_request(
+                "GET",
                 f"{supabase_url}/rest/v1/{table}",
                 params={"select": "*", "limit": "1"},
                 headers={"apikey": anon_key, "Authorization": f"Bearer {anon_key}"},
@@ -303,7 +306,7 @@ def _check_supabase_rls(supabase_url: str, anon_key: str) -> bool:
             assert r.request.method == "GET", "Supabase RLS probe must be GET-only"
             if r.status_code == 200 and r.text and r.text.strip() not in ("[]", ""):
                 return True
-        except requests.RequestException:
+        except (requests.RequestException, BlockedURL):
             continue
     return False
 
@@ -404,7 +407,7 @@ def probe(app: dict, identity: dict | None = None) -> dict:
     }
 
     try:
-        head = requests.head(url, timeout=10, allow_redirects=True)
+        head = safe_request("HEAD", url, timeout=10)
         out["http_status"] = head.status_code
         out["reachable"] = True
         if head.status_code in (401, 403):
@@ -414,12 +417,15 @@ def probe(app: dict, identity: dict | None = None) -> dict:
         if head.status_code >= 400:
             out["auth_detail"] = f"HTTP {head.status_code}"
             return out
+    except BlockedURL:
+        out["auth_detail"] = "Not probed: address not allowed"
+        return out
     except requests.RequestException as e:
         out["auth_detail"] = f"HEAD failed: {e.__class__.__name__}"
         return out
 
     try:
-        get = requests.get(url, timeout=10, allow_redirects=True)
+        get = safe_request("GET", url, timeout=10)
         out["http_status"] = get.status_code
         body = get.text or ""
         out["raw_html_snippet"] = body[:5000]
@@ -465,7 +471,7 @@ def probe(app: dict, identity: dict | None = None) -> dict:
             # like an empty shell, re-fetch via headless Chromium and re-run
             # both attribution and content classification on the rendered DOM.
             if not out["attribution_found"] and _browser.looks_like_spa_shell(body):
-                rendered = _browser.render(url)
+                rendered = _browser.render(check_url(url))
                 if rendered:
                     out["raw_html_snippet"] = rendered[:50_000]
                     attr2 = _check_attribution(rendered, identity)
@@ -483,6 +489,8 @@ def probe(app: dict, identity: dict | None = None) -> dict:
                         out["supabase_detected"] = True
                         if anon2:
                             out["supabase_rls_bypass"] = _check_supabase_rls(sb2.group(0), anon2.group(0))
+    except BlockedURL:
+        out["auth_detail"] = "Not probed: address not allowed"
     except requests.RequestException as e:
         out["auth_detail"] = f"GET failed: {e.__class__.__name__}"
 

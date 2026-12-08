@@ -12,6 +12,10 @@ _LOAD_FAILED = False
 _LOCK = threading.Lock()
 
 MODEL_NAME = "urchade/gliner_medium-v2.1"
+# Pinned model revision (code review P2-48). The Dockerfile downloads exactly
+# this revision at build time and the container runs with HF_HUB_OFFLINE=1, so
+# a scan never fetches model files from the network. Change both together.
+MODEL_REVISION = os.getenv("GLINER_REVISION", "40ec419335d09393f298636f471328b722c6da9e")
 
 # GLiNER tokenizer is roughly 4 chars/token; spec §4.3 caps at 2000 tokens.
 _MAX_CHARS = 8000
@@ -128,8 +132,8 @@ def _load():
         try:
             from gliner import GLiNER
 
-            _MODEL = GLiNER.from_pretrained(MODEL_NAME)
-            logger.info("GLiNER model %s loaded", MODEL_NAME)
+            _MODEL = GLiNER.from_pretrained(MODEL_NAME, revision=MODEL_REVISION)
+            logger.info("GLiNER model %s@%s loaded", MODEL_NAME, MODEL_REVISION[:12])
             return _MODEL
         except Exception as e:
             logger.info("GLiNER unavailable, falling back to regex: %s", e.__class__.__name__)

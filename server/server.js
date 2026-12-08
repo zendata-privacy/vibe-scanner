@@ -1,11 +1,10 @@
 // vibe-scanner dashboard server.
 //
-// Two endpoints do the real work:
+// One endpoint does the real work:
 //   GET  /api/vibe-scan?domain=…   SSE stream — spawns `python -m scans.vibe_scan_cli`
 //                                  and forwards each JSON line from stdout as one SSE frame.
-//   POST /api/assess               Optional GPT-4o proxy. Returns 503 when USE_AI is not
-//                                  enabled or OPENAI_API_KEY is missing, so the dashboard's
-//                                  client-side rules engine takes over transparently.
+// The former POST /api/assess GPT-4o proxy is removed (code review P2-10): the page
+// writes its assessments with its own rules engine.
 //
 // Static dashboard lives in ./public — root path redirects to /vibe-scan.html.
 
@@ -15,25 +14,42 @@ const express   = require("express");
 const cors      = require("cors");
 const helmet    = require("helmet");
 const rateLimit = require("express-rate-limit");
-const OpenAI    = require("openai");
 const path      = require("path");
 const { spawn } = require("child_process");
 
 const PORT             = parseInt(process.env.PORT || "8080", 10);
-const USE_AI           = process.env.USE_AI === "true";
-const OPENAI_API_KEY   = process.env.OPENAI_API_KEY;
 const ALLOWED_ORIGINS  = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(",").map(s => s.trim())
   : true; // same-origin only when unset
 
-const openai = (USE_AI && OPENAI_API_KEY) ? new OpenAI({ apiKey: OPENAI_API_KEY }) : null;
+// A bare hostname: labels of letters, digits and hyphens, an alphabetic TLD.
+const DOMAIN_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 const app = express();
 // Behind the ALB every request carries X-Forwarded-For. Trust the single
 // proxy hop so express-rate-limit can key on the real client IP instead of
 // throwing ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
 app.set("trust proxy", 1);
-app.use(helmet({ contentSecurityPolicy: false }));
+// Code review P2-47: CSP on. All script is served from this origin
+// (public/vibe-scan.js, public/vendor/jspdf.umd.min.js); nothing inline.
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: false,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      scriptSrcAttr: ["'none'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      imgSrc: ["'self'", "data:"],
+      fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'none'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+    },
+  },
+}));
 app.use(express.json());
 app.use(cors({ origin: ALLOWED_ORIGINS }));
 app.use("/api/", rateLimit({
@@ -45,50 +61,18 @@ app.use("/api/", rateLimit({
 app.use(express.static(path.join(__dirname, "public")));
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, assess: openai ? "enabled" : "disabled" });
-});
-
-// GPT-4o risk-assessment proxy. The response shape mirrors Anthropic's
-// {content:[{text}]} so vibe-scan.html's client-side parser works unchanged.
-// When the proxy is disabled, the page falls back to its built-in rules engine.
-app.post("/api/assess", async (req, res) => {
-  if (!openai) {
-    return res.status(503).json({ error: "Assessment engine disabled (set USE_AI=true and provide OPENAI_API_KEY)." });
-  }
-  const prompt = req.body?.prompt;
-  if (!prompt || typeof prompt !== "string") {
-    return res.status(400).json({ error: "Request body must include a non-empty 'prompt' string." });
-  }
-  try {
-    const message = await openai.chat.completions.create({
-      model: "gpt-4o",
-      max_tokens: 600,
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a senior security analyst at a Fortune 500 company writing risk assessments for CISOs. " +
-            "Be direct, specific, and focus on business impact and regulatory exposure. " +
-            "Never use bullet points. Write exactly 2 sentences.",
-        },
-        { role: "user", content: prompt },
-      ],
-    });
-    const text = message.choices?.[0]?.message?.content || "";
-    return res.json({ content: [{ text }] });
-  } catch (err) {
-    console.error("[/api/assess] OpenAI error:", err.message);
-    return res.status(502).json({ error: "Assessment provider error" });
-  }
+  res.json({ ok: true });
 });
 
 // SSE-streamed real scan. Spawns the Python CLI and forwards JSON-line events.
 app.get("/api/vibe-scan", (req, res) => {
-  const domain = (req.query.domain || "").toString().trim();
-  if (!domain || !domain.includes(".")) {
-    return res.status(400).json({ error: "Query param 'domain' is required and must contain a dot." });
+  // First filter here; scans/vibe_scan_cli.py applies the full check
+  // (utils/net_guard.clean_domain: no IPs, ports, internal or denied hosts).
+  const domain = (req.query.domain || "").toString().trim().toLowerCase();
+  if (!DOMAIN_RE.test(domain)) {
+    return res.status(400).json({ error: "Enter a company domain, for example acme.com." });
   }
-  const name = (req.query.name || "").toString().trim();
+  const name = (req.query.name || "").toString().trim().slice(0, 100).replace(/[^\p{L}\p{N} .&'-]/gu, "");
   const maxApps = Math.max(1, Math.min(50, parseInt(req.query.max_apps, 10) || 20));
 
   res.setHeader("Content-Type", "text/event-stream");
@@ -108,7 +92,8 @@ app.get("/api/vibe-scan", (req, res) => {
   const args = ["-m", "scans.vibe_scan_cli", "--domain", domain, "--max-apps", String(maxApps)];
   if (name) args.push("--name", name);
 
-  console.log(`[vibe-scan] spawning ${pythonBin} ${args.join(" ")}`);
+  // Code review P2-49: no user input in the logs.
+  console.log(`[vibe-scan] scan started (max_apps=${maxApps})`);
   const child = spawn(pythonBin, args, { cwd: projectRoot, env: process.env });
 
   let buf = "";
@@ -123,17 +108,15 @@ app.get("/api/vibe-scan", (req, res) => {
         const evt = JSON.parse(trimmed);
         res.write(`data: ${JSON.stringify(evt)}\n\n`);
       } catch {
-        console.warn("[vibe-scan] non-JSON line from child:", trimmed.slice(0, 200));
+        console.warn(`[vibe-scan] non-JSON line from scanner (${trimmed.length} chars)`);
       }
     }
   });
 
-  let lastStderr = "";
+  // Scanner stderr stays in the server log (no request input is passed to
+  // Python logging); it is never sent to the caller (code review P2-49).
   child.stderr.on("data", chunk => {
-    const text = chunk.toString();
-    console.warn("[vibe-scan stderr]", text.slice(0, 500));
-    // Keep a rolling tail so a crash can report its actual cause to the UI.
-    lastStderr = (lastStderr + text).slice(-1000);
+    console.warn("[vibe-scan stderr]", chunk.toString().slice(0, 500));
   });
 
   child.on("error", err => {
@@ -143,14 +126,13 @@ app.get("/api/vibe-scan", (req, res) => {
   });
 
   child.on("close", code => {
-    if (code !== 0) {
+    // Exit 2: the scanner refused the input and already sent its own message.
+    if (code !== 0 && code !== 2) {
       console.warn(`[vibe-scan] child exited with code ${code}`);
-      // Surface the real failure instead of letting the client see only a
-      // silently-closed stream ("connection to scanner was lost").
-      const detail = lastStderr.trim().split("\n").pop() || "";
+      // A fixed message: no Python error text reaches the caller.
       res.write(`data: ${JSON.stringify({
         type: "error",
-        message: `Scanner exited with code ${code}${detail ? ` — ${detail.slice(0, 300)}` : ""}.`,
+        message: "The scan could not be completed. Please try again later.",
       })}\n\n`);
     }
     closeStream();
@@ -165,5 +147,5 @@ app.get("/api/vibe-scan", (req, res) => {
 app.get("/", (_req, res) => res.redirect("/vibe-scan.html"));
 
 app.listen(PORT, () => {
-  console.log(`vibe-scanner listening on :${PORT} (assess=${openai ? "on" : "off"})`);
+  console.log(`vibe-scanner listening on :${PORT}`);
 });

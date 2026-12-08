@@ -6,9 +6,11 @@ from contextlib import contextmanager
 logger = logging.getLogger(__name__)
 
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_CHROME_BIN = os.path.join(_PROJECT_ROOT, "bin", "chrome", "chrome")
-_CHROMEDRIVER_BIN = os.path.join(_PROJECT_ROOT, "bin", "chromedriver", "chromedriver")
+# Debian's chromium and chromium-driver packages (installed by the Dockerfile,
+# signed and versioned by the distribution). The old bundled bin/ paths never
+# existed in the image, so SPAs were never rendered (code review P2-48).
+_CHROME_BIN = os.getenv("BROWSER_PATH", "/usr/bin/chromium")
+_CHROMEDRIVER_BIN = os.getenv("CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
 
 
 def is_available() -> bool:
@@ -33,15 +35,13 @@ def _driver():
 
     opts = Options()
     opts.add_argument("--headless=new")
+    # Fargate does not allow the namespaces Chrome's sandbox needs; the task
+    # runs as a non-root user with no credentials instead.
     opts.add_argument("--no-sandbox")
     opts.add_argument("--disable-dev-shm-usage")
     opts.add_argument("--disable-gpu")
     opts.add_argument("--window-size=1280,1024")
-    opts.add_argument("--ignore-certificate-errors")
-    opts.add_argument(
-        "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    )
+    opts.add_argument("--user-agent=Mozilla/5.0 (compatible; VibeScan/1.0)")
     opts.binary_location = _CHROME_BIN
 
     service = Service(executable_path=_CHROMEDRIVER_BIN)

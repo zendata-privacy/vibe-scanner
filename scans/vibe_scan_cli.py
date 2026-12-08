@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from scans import _target_map
 from scans.vibe_code import PLATFORMS, REGULATORY_MAP, _derive_identity, calculate_severity, classify, discover, probe
+from utils.net_guard import BlockedURL, clean_domain
 from utils.secrets import get_secret
 
 
@@ -24,6 +25,12 @@ def main() -> int:
         help="Skip the pre-discovery target-site crawl that mines extra product/brand tokens.",
     )
     args = parser.parse_args()
+
+    try:
+        args.domain = clean_domain(args.domain)
+    except BlockedURL as e:
+        emit({"type": "error", "message": str(e)})
+        return 2
 
     if not get_secret("SERPER_API_KEY"):
         emit(
