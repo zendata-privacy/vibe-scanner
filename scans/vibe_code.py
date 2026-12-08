@@ -1,19 +1,3 @@
-"""
-VibeScan integration — discovers and assesses vibe-coded shadow apps
-deployed on Lovable, Replit, Base44, Netlify, and Vercel.
-
-Implements the v2.0 tech spec (see vibe-code-scanner/vibescan_v2_tech_spec.md):
-  §2  Discovery via Serper.dev dork queries (Google index, no GCP setup)
-  §3  HTTP HEAD/GET probing for auth status, login forms, hardcoded creds
-  §3.2 step 4  Supabase RLS bypass check (CVE-2025-48757) — SELECT-only
-  §4  Regex-based data classification (GLiNER swap deferred to v2)
-  §5.1  Severity scoring
-
-Credentials are loaded via utils.secrets.get_secret, which checks env vars
-first then falls back to AWS SSM Parameter Store under SSM_PREFIX. The
-only secret needed is SERPER_API_KEY.
-"""
-
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -21,8 +5,9 @@ from urllib.parse import urlparse
 
 import requests
 
+from utils.net_guard import BlockedURL, check_url, safe_request
+
 from scans import _browser, _gliner
-from utils.network import is_safe_url
 from utils.secrets import get_secret
 
 
@@ -309,13 +294,10 @@ def _check_supabase_rls(supabase_url: str, anon_key: str) -> bool:
     future refactor sneaks in a non-GET call, this raises rather than hits
     the third-party endpoint with a mutating request.
     """
-    if not is_safe_url(supabase_url):
-        logger.warning("VibeScan blocked unsafe Supabase URL: %s", supabase_url)
-        return False
-
     for table in SUPABASE_TABLE_GUESSES:
         try:
-            r = requests.get(
+            r = safe_request(
+                "GET",
                 f"{supabase_url}/rest/v1/{table}",
                 params={"select": "*", "limit": "1"},
                 headers={"apikey": anon_key, "Authorization": f"Bearer {anon_key}"},
@@ -324,7 +306,7 @@ def _check_supabase_rls(supabase_url: str, anon_key: str) -> bool:
             assert r.request.method == "GET", "Supabase RLS probe must be GET-only"
             if r.status_code == 200 and r.text and r.text.strip() not in ("[]", ""):
                 return True
-        except requests.RequestException:
+        except (requests.RequestException, BlockedURL):
             continue
     return False
 
@@ -410,21 +392,6 @@ def probe(app: dict, identity: dict | None = None) -> dict:
     without attribution are flagged for the caller to filter out.
     """
     url = app["url"]
-    if not is_safe_url(url):
-        return {
-            **app,
-            "reachable": False,
-            "http_status": 0,
-            "auth_status": "unknown",
-            "auth_detail": "Blocked: unsafe URL (SSRF protection)",
-            "supabase_detected": False,
-            "supabase_rls_bypass": False,
-            "hardcoded_credentials": False,
-            "attribution_found": False,
-            "attribution_signal": "",
-            "raw_html_snippet": "",
-        }
-
     out = {
         **app,
         "reachable": False,
@@ -440,7 +407,7 @@ def probe(app: dict, identity: dict | None = None) -> dict:
     }
 
     try:
-        head = requests.head(url, timeout=10, allow_redirects=True)
+        head = safe_request("HEAD", url, timeout=10)
         out["http_status"] = head.status_code
         out["reachable"] = True
         if head.status_code in (401, 403):
@@ -450,12 +417,15 @@ def probe(app: dict, identity: dict | None = None) -> dict:
         if head.status_code >= 400:
             out["auth_detail"] = f"HTTP {head.status_code}"
             return out
+    except BlockedURL:
+        out["auth_detail"] = "Not probed: address not allowed"
+        return out
     except requests.RequestException as e:
         out["auth_detail"] = f"HEAD failed: {e.__class__.__name__}"
         return out
 
     try:
-        get = requests.get(url, timeout=10, allow_redirects=True)
+        get = safe_request("GET", url, timeout=10)
         out["http_status"] = get.status_code
         body = get.text or ""
         out["raw_html_snippet"] = body[:5000]
@@ -501,7 +471,7 @@ def probe(app: dict, identity: dict | None = None) -> dict:
             # like an empty shell, re-fetch via headless Chromium and re-run
             # both attribution and content classification on the rendered DOM.
             if not out["attribution_found"] and _browser.looks_like_spa_shell(body):
-                rendered = _browser.render(url)
+                rendered = _browser.render(check_url(url))
                 if rendered:
                     out["raw_html_snippet"] = rendered[:50_000]
                     attr2 = _check_attribution(rendered, identity)
@@ -519,6 +489,8 @@ def probe(app: dict, identity: dict | None = None) -> dict:
                         out["supabase_detected"] = True
                         if anon2:
                             out["supabase_rls_bypass"] = _check_supabase_rls(sb2.group(0), anon2.group(0))
+    except BlockedURL:
+        out["auth_detail"] = "Not probed: address not allowed"
     except requests.RequestException as e:
         out["auth_detail"] = f"GET failed: {e.__class__.__name__}"
 

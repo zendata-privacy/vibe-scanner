@@ -1,26 +1,11 @@
-"""
-CLI wrapper for the /vibe-scan.html dashboard's SSE endpoint.
-
-Streams JSON-line events on stdout so the Node parent can forward them as
-Server-Sent Events to the browser. Each line is a complete JSON object:
-
-  {"type": "phase", "label": "...", "detail": "..."}      progress in terminal
-  {"type": "app",   "app":   {...}}                       per-app probe result
-  {"type": "result","result":{summary, apps, identity}}   final payload
-  {"type": "error", "message": "..."}                     fatal error
-
-Usage:
-  python -m scans.vibe_scan_cli --domain example.com [--name "Example Co"]
-"""
-
 import argparse
 import json
-import re
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from scans import _target_map
 from scans.vibe_code import PLATFORMS, REGULATORY_MAP, _derive_identity, calculate_severity, classify, discover, probe
+from utils.net_guard import BlockedURL, clean_domain
 from utils.secrets import get_secret
 
 
@@ -41,10 +26,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    domain_regex = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$", re.I)
-    if not domain_regex.match(args.domain):
-        emit({"type": "error", "message": f"Invalid domain: {args.domain}"})
-        return 1
+    try:
+        args.domain = clean_domain(args.domain)
+    except BlockedURL as e:
+        emit({"type": "error", "message": str(e)})
+        return 2
 
     if not get_secret("SERPER_API_KEY"):
         emit(

@@ -1,21 +1,3 @@
-"""Pre-discovery target mapping for VibeScan.
-
-The vibe scanner's hit rate depends on the strength of identity tokens fed
-into the Serper dork generator. URL-derived identity (`fortra.com` →
-`{company_name: "Fortra", domain_root: "fortra"}`) misses apps named after
-products rather than the parent organization. Fortra's vibe-coded internal
-tool for "Tripwire" wouldn't surface for `site:vercel.app "fortra"`.
-
-This module BFS-crawls 1–2 levels of the target site (title, meta, headings,
-body text), then asks GLiNER to label organization/product/brand entities.
-The returned token list is fed into `discover()` as additional dork seeds.
-
-Gracefully degrades to an empty list when:
-  - GLiNER isn't installed (identity-only dorks still run)
-  - The target blocks the crawler / returns no text
-  - The crawl exceeds its time budget
-"""
-
 import logging
 import re
 import time
@@ -26,7 +8,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from scans import _gliner
-from utils.network import is_safe_hostname, is_safe_url
+from utils.net_guard import BlockedURL, safe_request
 
 
 logger = logging.getLogger(__name__)
@@ -80,12 +62,9 @@ def _same_host(url: str, host: str) -> bool:
 
 
 def _fetch(url: str) -> str | None:
-    if not is_safe_url(url):
-        logger.warning("Target map blocked unsafe URL: %s", url)
-        return None
     try:
-        r = requests.get(url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT})
-    except requests.RequestException:
+        r = safe_request("GET", url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT})
+    except (requests.RequestException, BlockedURL):
         return None
     if r.status_code != 200:
         return None
@@ -140,10 +119,11 @@ def _normalize(s: str) -> str | None:
 def crawl_target(seed_url: str, host: str) -> str:
     """BFS crawl up to MAX_PAGES within `host`, returning concatenated visible
     text. Hard-capped by TIME_BUDGET_S so we never block a scan for long."""
-    if not host or not is_safe_hostname(host):
+    if not host:
         return ""
-    seed = seed_url if seed_url.startswith("http") else f"https://{seed_url}"
-    seed_clean = seed.rstrip("/")
+    # Only the cleaned host from the CLI (utils.net_guard.clean_domain), never
+    # the raw form input: no scheme, port, path or credentials from the user.
+    seed_clean = f"https://{host}"
     seen = {seed_clean}
     queue = deque([(seed_clean, 0)])
     texts: list[str] = []

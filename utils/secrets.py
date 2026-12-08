@@ -1,11 +1,3 @@
-"""Secret resolution for VibeScan.
-
-Reads from environment variables first (with .env loaded via python-dotenv).
-If `SSM_PREFIX` is set, falls back to AWS SSM Parameter Store under that
-prefix — useful for ECS/Fargate deploys, opt-in for everyone else. boto3 is
-imported lazily so users without AWS credentials don't need it installed.
-"""
-
 import os
 
 from dotenv import load_dotenv
