@@ -1,7 +1,7 @@
 {
   "name": "vibe-scanner-server",
   "version": "1.0.0",
-  "description": "Dashboard server for vibe-scanner \u2014 SSE stream of scanner events + optional GPT-4o risk assessments.",
+  "description": "Dashboard server for vibe-scanner — SSE stream of scanner events + optional GPT-4o risk assessments.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -11,9 +11,9 @@
   "dependencies": {
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",
-    "express": "^5.2.1",
+    "express": "^5.3.0",
     "express-basic-auth": "^1.2.1",
-    "express-rate-limit": "^8.3.1",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^8.1.0"
   }
 }

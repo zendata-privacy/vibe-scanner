@@ -690,7 +690,7 @@ function exportPdf() {
 
 // ── DEMO PLACEHOLDER ──────────────────────────────────────────────────────────
 const demos = ['acme-corp.com','globalbank.com','healthsystem.org','retailco.com','techfirm.io'];
-document.getElementById('domain-input').placeholder = demos[Math.floor(Math.random()*demos.length)];
+document.getElementById('domain-input').placeholder = demos[crypto.getRandomValues(new Uint32Array(1))[0] % demos.length];
 
 
 // ── EVENT WIRING (no inline handlers: CSP script-src-attr 'none') ────────────

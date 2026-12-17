@@ -13,7 +13,7 @@ require("dotenv").config({ path: require("path").join(__dirname, "..", ".env") }
 const express   = require("express");
 const cors      = require("cors");
 const helmet    = require("helmet");
-const rateLimit = require("express-rate-limit");
+const { rateLimit } = require("express-rate-limit");
 const path      = require("path");
 const { spawn } = require("child_process");
 

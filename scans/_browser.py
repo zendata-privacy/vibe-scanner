@@ -6,11 +6,10 @@ from contextlib import contextmanager
 logger = logging.getLogger(__name__)
 
 
-# Debian's chromium and chromium-driver packages (installed by the Dockerfile,
-# signed and versioned by the distribution). The old bundled bin/ paths never
-# existed in the image, so SPAs were never rendered (code review P2-48).
-_CHROME_BIN = os.getenv("BROWSER_PATH", "/usr/bin/chromium")
-_CHROMEDRIVER_BIN = os.getenv("CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
+# Chrome for Testing and its chromedriver at a pinned, checksum-verified
+# version (installed by the Dockerfile under /opt; code review P2-48).
+_CHROME_BIN = os.getenv("BROWSER_PATH", "/opt/chrome/chrome")
+_CHROMEDRIVER_BIN = os.getenv("CHROMEDRIVER_PATH", "/opt/chromedriver/chromedriver")
 
 
 def is_available() -> bool:

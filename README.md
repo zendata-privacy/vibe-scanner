@@ -218,7 +218,7 @@ server/
 
 - **`requests`, `beautifulsoup4`, `python-dotenv`** — required.
 - **`gliner`** — required for high-accuracy classification and attribution. First call downloads `urchade/gliner_medium-v2.1` (~700 MB) into `~/.cache/huggingface/`. Without it, both fall back to regex (lower recall).
-- **`selenium`** — required for the SPA-rendering fallback (`scans/_browser.py`). The Dockerfile installs Chrome stable; outside Docker, ensure `google-chrome-stable` is on `PATH` or set `BROWSER_PATH`.
+- **`selenium`** — required for the SPA-rendering fallback (`scans/_browser.py`). The Dockerfile installs Chrome for Testing and its chromedriver at a pinned, checksum-verified version under `/opt`; outside Docker, set `BROWSER_PATH` and `CHROMEDRIVER_PATH`.
 - **`boto3`** — optional (`pip install vibe-scanner[ssm]`). Only needed if you set `SSM_PREFIX` to use AWS SSM as a secret backend.
 
 ---
